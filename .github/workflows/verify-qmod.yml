@@ -49,6 +49,7 @@ jobs:
             test -s "$item" || { echo "::error::Missing/empty source asset: $item"; exit 1; }
           done
           python3 - <<'PY'
+          import subprocess
           import json, pathlib, struct
           mod = json.load(open("mod.template.json"))
           root = pathlib.Path("FileCopies")
@@ -59,7 +60,9 @@ jobs:
               with (root / name).open("rb") as f:
                   assert f.read(4) == b"OggS", name
           assert not pathlib.Path("cover.png").exists(), "Removed original cover.png unexpectedly restored"
-          assert pathlib.Path("Cover.png").read_bytes() == pathlib.Path("ChristmasEve-README.png").read_bytes(), "QMOD cover differs from approved README artwork"
+          # The packaged cover is a separate asset from the README illustration.
+          assert pathlib.Path("Cover.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), "QMOD cover must be a PNG"
+          assert subprocess.check_output(["git", "hash-object", "Cover.png"], text=True).strip() == "dcb24211b051530052ce857ef6f2ff44e15a0680", "QMOD cover differs from the current release artwork"
           assert mod["coverImage"] == "Cover.png"
           for path in [pathlib.Path("Cover.png"), pathlib.Path("ChristmasEve-README.png"), *pathlib.Path("assets").glob("*.png")]:
               with path.open("rb") as f:
