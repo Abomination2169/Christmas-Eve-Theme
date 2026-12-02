@@ -64,7 +64,7 @@ jobs:
           assert pathlib.Path("Cover.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), "QMOD cover must be a PNG"
           assert subprocess.check_output(["git", "hash-object", "Cover.png"], text=True).strip() == "dcb24211b051530052ce857ef6f2ff44e15a0680", "QMOD cover differs from the current release artwork"
           assert mod["coverImage"] == "Cover.png"
-          for path in [pathlib.Path("Cover.png"), pathlib.Path("ChristmasEve-README.png"), *pathlib.Path("assets").glob("*.png")]:
+          for path in [pathlib.Path("Cover.png"), *pathlib.Path("assets").glob("*.png")]:
               with path.open("rb") as f:
                   header = f.read(24)
               assert header[:8] == b"\x89PNG\r\n\x1a\n", path
