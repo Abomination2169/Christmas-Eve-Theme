@@ -128,6 +128,9 @@ DECLARE_CLASS_CODEGEN(Christmas, FloorRendererSample, UnityEngine::MonoBehaviour
 DEFINE_TYPE(Christmas, FloorRendererSample);
 
 void Christmas::FloorRendererSample::LateUpdate() {
+    if (getModConfig().EnableCustomLogo.GetValue() &&
+        UnityEngine::SceneManagement::SceneManager::GetActiveScene().name != "GameCore")
+        Christmas::customLogo::MaintainMenuE();
     if (hasMenuFloorBaseline && (!floorRestorationActive || !getModConfig().EnableWhiteEnv.GetValue())) return;
     if (UnityEngine::SceneManagement::SceneManager::GetActiveScene().name == "GameCore") return;
 
