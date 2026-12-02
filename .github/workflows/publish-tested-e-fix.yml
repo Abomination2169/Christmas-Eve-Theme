@@ -1,0 +1,69 @@
+name: Publish tested Christmas Eve v1.0.0 QMOD
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-tested-e-fix.yml]
+permissions:
+  actions: read
+  contents: write
+concurrency: standalone-v1-0-0-asset
+jobs:
+  replace-qmod:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify and publish the headset-tested artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          repo="repos/$GH_REPO"
+          tag=v1.0.0
+          run=46945189929
+          artifact=15638369870
+          tested_commit=4140a31825294f1305fd566ce62c69e49ee0f0d7
+          gh api "$repo/actions/runs/$run" | jq -e --arg sha "$tested_commit" '.conclusion == "success" and .head_sha == $sha and .head_branch == "main"' >/dev/null
+          gh api "$repo/actions/artifacts/$artifact/zip" > verified-qmod.zip
+          echo '2b77f614590b4e76eb9252b90bdc0566a8c90981f95aae04226b5abc0a7214e7  verified-qmod.zip' | sha256sum --check
+          python3 - <<'PY'
+          import io, json, pathlib, zipfile
+          with zipfile.ZipFile('verified-qmod.zip') as bundle:
+              packages = [name for name in bundle.namelist() if name.endswith('.qmod')]
+              assert len(packages) == 1, packages
+              data = bundle.read(packages[0])
+          with zipfile.ZipFile(io.BytesIO(data)) as qmod:
+              assert qmod.testzip() is None
+              manifest = json.loads(qmod.read('mod.json'))
+              assert (manifest['id'], manifest['version'], manifest['packageVersion']) == ('christmaseve', '1.0.0', '1.40.8_7379')
+          pathlib.Path('christmas-eve-staged-46945189929').write_bytes(data)
+          PY
+          staged=christmas-eve-staged-46945189929
+          backup=christmas-eve-old-46945189929
+          release=$(gh api "$repo/releases/tags/$tag")
+          jq -e '.draft == false and .prerelease == false' <<< "$release" >/dev/null
+          old=$(jq -ce '[.assets[] | select(.name | ascii_downcase | endswith(".qmod"))] | if length == 1 then .[0] else error("Expected exactly one existing QMOD") end' <<< "$release")
+          old_id=$(jq -r '.id' <<< "$old")
+          name=$(jq -r '.name' <<< "$old")
+          label=$(jq -r '.label // ""' <<< "$old")
+          digest=sha256:$(sha256sum "$staged" | cut -d' ' -f1)
+          if [[ $(jq -r '.digest' <<< "$old") == "$digest" ]]; then
+            echo 'The release already contains the tested QMOD.'
+            exit 0
+          fi
+          jq -e --arg staged "$staged" --arg backup "$backup" 'all(.assets[]; .name != $staged and .name != $backup)' <<< "$release" >/dev/null
+          gh release upload "$tag" "$staged"
+          new=$(gh api "$repo/releases/tags/$tag" | jq -ce --arg name "$staged" '.assets[] | select(.name == $name)')
+          new_id=$(jq -r '.id' <<< "$new")
+          jq -e --arg digest "$digest" '.state == "uploaded" and .digest == $digest' <<< "$new" >/dev/null
+          gh api --method PATCH "$repo/releases/assets/$old_id" -f name="$backup" >/dev/null
+          if ! gh api --method PATCH "$repo/releases/assets/$new_id" -f name="$name" -f label="$label" >/dev/null; then
+            gh api --method PATCH "$repo/releases/assets/$old_id" -f name="$name" -f label="$label" >/dev/null
+            exit 1
+          fi
+          gh api "$repo/releases/assets/$new_id" | jq -e --arg name "$name" --arg digest "$digest" '.name == $name and .digest == $digest' >/dev/null
+          gh api --method DELETE "$repo/releases/assets/$old_id"
+          gh api "$repo/releases/assets/$new_id" --jq '.browser_download_url'
